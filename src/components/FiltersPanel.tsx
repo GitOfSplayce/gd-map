@@ -37,6 +37,9 @@ export default function FiltersPanel({ filters, onChange, model, commerciaux, on
         </button>
       </div>
 
+      <h3>À recruter</h3>
+      <Switch checked={!filters.hideARecruter} onChange={(on) => set({ hideARecruter: !on })} label="Afficher les départements à recruter" />
+
       <h3>Manager</h3>
       {model.activeManagers.length > 1 && (
         <Sliding className="seg" style={{ marginBottom: 6 }}>
@@ -88,8 +91,6 @@ export default function FiltersPanel({ filters, onChange, model, commerciaux, on
           </label>
         ))}
       </div>
-      <h3>À recruter</h3>
-      <Switch checked={filters.hideARecruter} onChange={(on) => set({ hideARecruter: on })} label="Masquer les départements à recruter" />
       <p className="muted small" style={{ marginBottom: 0 }}>
         Sans case cochée, tout est affiché.
       </p>

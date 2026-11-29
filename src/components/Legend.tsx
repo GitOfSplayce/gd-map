@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { BRAND } from '../lib/colors'
 import SearchInput from './SearchInput'
+import Switch from './Switch'
 import { COUVERTURE_OPACITY, LEGEND_GROUP_TITLES, SHARED_MODES, type ColorMode, type LegendItem, type SharedMode } from '../lib/mapModel'
 import { formatPct, perfBucketOf, perfText, type Perf } from '../lib/performance'
 import { NO_PRIORITY_COLOR, PRIORITES } from '../lib/recrutement'
@@ -130,9 +131,18 @@ export function OverlaySwatch({ color }: { color: string }) {
 interface KeyProps {
   sharedMode?: SharedMode
   onSharedMode?: (mode: SharedMode) => void
+  /** Afficher ou cacher les départements à recruter (le même réglage que dans les filtres). */
+  recruit?: RecruitToggle
 }
 
-export function CoverageKey({ sharedMode = 'rayures', onSharedMode }: KeyProps) {
+export interface RecruitToggle {
+  shown: boolean
+  onChange: (shown: boolean) => void
+  /** Pourquoi ils restent cachés malgré tout (un filtre de personnes). */
+  note?: string | null
+}
+
+export function CoverageKey({ sharedMode = 'rayures', onSharedMode, recruit }: KeyProps) {
   return (
     <div className="coverage-key" aria-label="Lecture des couleurs">
       <div>
@@ -161,6 +171,12 @@ export function CoverageKey({ sharedMode = 'rayures', onSharedMode }: KeyProps) 
       <div>
         <EmptySwatch /> Sans commercial
       </div>
+      {recruit && (
+        <div className="recruit-toggle">
+          <Switch checked={recruit.shown} onChange={recruit.onChange} label="Afficher les départements à recruter" />
+          {recruit.note && <span className="muted small">{recruit.note}</span>}
+        </div>
+      )}
       {onSharedMode && (
         <div className="shared-mode">
           <span>Zones partagées</span>
@@ -228,9 +244,10 @@ interface Props {
   onClear: () => void
   sharedMode: SharedMode
   onSharedMode: (mode: SharedMode) => void
+  recruit?: RecruitToggle
 }
 
-export default function Legend({ items, ranking, year, colorMode, what, highlighted, onToggle, onClear, sharedMode, onSharedMode }: Props) {
+export default function Legend({ items, ranking, year, colorMode, what, highlighted, onToggle, onClear, sharedMode, onSharedMode, recruit }: Props) {
   const [search, setSearch] = useState('')
   const perfMode = colorMode === 'performance'
   const heat = colorMode === 'couverture' || perfMode
@@ -239,7 +256,7 @@ export default function Legend({ items, ranking, year, colorMode, what, highligh
 
   return (
     <>
-      {perfMode ? <PerfKey year={year} /> : heat ? <HeatKey /> : <CoverageKey sharedMode={sharedMode} onSharedMode={onSharedMode} />}
+      {perfMode ? <PerfKey year={year} /> : heat ? <HeatKey /> : <CoverageKey sharedMode={sharedMode} onSharedMode={onSharedMode} recruit={recruit} />}
       <div className="row" style={{ marginBottom: 8 }}>
         {!heat && items.length > 8 && (
           <SearchInput className="grow" value={search} onChange={setSearch} placeholder={`Rechercher un ${what}…`} />

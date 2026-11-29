@@ -459,6 +459,11 @@ function MapScreen({ data, role, onLock, onReload }: ScreenProps) {
                 onClear={() => setHighlighted(new Set())}
                 sharedMode={sharedMode}
                 onSharedMode={(m) => setParam('partage', m, defaultShared)}
+                recruit={{
+                  shown: !filters.hideARecruter,
+                  onChange: (shown) => setFilters((f) => ({ ...f, hideARecruter: !shown })),
+                  note: !filters.hideARecruter && !model.showsRecruit ? "Cachés tant qu'un manager, un commercial, une couverture ou un statut est filtré." : null,
+                }}
               />
             )}
           </div>

@@ -734,6 +734,8 @@ input[type='checkbox']:not([role='switch']):focus-visible { outline: none; box-s
 
 /* Choix de l'affichage des zones partagées : quatre vignettes avec leur aperçu */
 .coverage-key > .shared-mode { grid-column: 1 / -1; display: grid; align-items: stretch; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+.coverage-key > .recruit-toggle { grid-column: 1 / -1; display: grid; gap: 4px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+.recruit-toggle .switch-label { color: var(--text); }
 .shared-mode > span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .shared-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .shared-picker button {
@@ -1033,6 +1035,13 @@ input[type='checkbox']:disabled { cursor: not-allowed; opacity: 0.75; }
 .group-tool:last-child { margin-right: 4px; }
 .group-form .input { width: 200px; min-height: 30px; padding: 3px 10px; }
 .recruit-map { -webkit-touch-callout: none; user-select: none; }
+.recruit-key { gap: 6px 16px; }
+.recruit-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.recruit-key i { width: 22px; height: 12px; border: 1px solid transparent; border-radius: 3px; }
+.recruit-key .key-swatch { width: 14px; height: 14px; }
+.save-state { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; }
+.group-tool:disabled { cursor: default; opacity: 0.45; }
+.group-tool:disabled:hover { background: none; color: var(--muted); }
 .zone-tile:disabled { cursor: not-allowed; background: #e3e8ee; border-color: #cdd6e0; }
 .zone-tile:disabled b { color: var(--muted); }
 .place { display: flex; flex-direction: column; gap: 9px; }
