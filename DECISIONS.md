@@ -273,3 +273,13 @@ Le bouton « Se connecter avec GD One » passe lui aussi par cette entrée : il 
 **Pourquoi.** Il n'y a aujourd'hui qu'un commercial par département, il pourra y en avoir plusieurs ; et sans personne en propre, on veut quelqu'un en propre. Créer un commercial obligeait à ressaisir un par un les départements du groupe préparé pour lui.
 
 **Conséquences.** La base accepte une priorité ou un groupe sur un département occupé ; le déclencheur qui pourvoit ne réagit plus qu'au propre. Les managers ne prennent toujours pas un département où un autre manager a quelqu'un. L'export Excel garde priorité et groupe sur les lignes des départements occupés (« Pourvu, à recruter »).
+
+## D-017 — Onglet Recrutement : « sans propre » en violet, enregistrement automatique ; « à recruter » en tête des filtres et dans la légende (2026-11-29)
+
+**Décision (validée par l'équipe).**
+
+- Sur la carte de l'onglet *Recrutement*, un département occupé où **personne n'est en propre** (seulement de la gestion ou du partiel) est en violet clair, à côté du blanc (vide) et du gris (occupé en propre). Une ligne de lecture l'explique au-dessus de la carte ; la vue Liste a un filtre « Sans propre ».
+- Les modifications de cette carte s'**enregistrent seules**, peu après le dernier coup de pinceau. Plus de bouton « Enregistrer » ni « Annuler » : un état dit « Enregistrement… », « Enregistré », ou l'erreur avec « Réessayer ». Changer de structure ou d'onglet envoie ce qui attend ; fermer la page pendant un enregistrement demande confirmation.
+- Sur la carte, le réglage « à recruter » s'écrit **« Afficher les départements à recruter »** (activé par défaut). Il passe en tête des filtres et se retrouve dans la légende, au-dessus de « Zones partagées » ; les deux boutons sont le même réglage.
+
+**Pourquoi.** Les départements sans propre sont ceux où l'on posera sans doute une priorité. Peindre puis penser à enregistrer faisait perdre des modifications. Le réglage était en bas des filtres, loin de la légende qui montre les départements à recruter.

@@ -44,7 +44,8 @@ export default function HelpPage() {
               sélectionnés. Les départements à recruter sont regroupés à part, en fin de liste, par groupe ou par priorité.
             </li>
             <li>
-              <strong>Filtres</strong> : manager, commercial, couverture, statut, et « masquer les départements à recruter ».
+              <strong>Filtres</strong> : « afficher les départements à recruter » (en tête, et aussi dans la légende), manager, commercial,
+              couverture, statut.
             </li>
             <li>
               <strong>Export PNG</strong> : image de la vue actuelle, avec sa légende (motifs présents, personnes,
@@ -110,6 +111,10 @@ export default function HelpPage() {
             <li>
               Un groupe s'attribue d'un coup : « Ajouter un groupe » dans la fiche d'un commercial, ou « Attribuer à… » sur le groupe, dans
               l'onglet <em>Recrutement</em>.
+            </li>
+            <li>
+              Sur la carte de l'onglet <em>Recrutement</em>, un département occupé sans personne en propre (gestion, partiel) est en violet :
+              il appelle sans doute une priorité. Chaque modification s'y enregistre seule.
             </li>
             <li>L'onglet d'une structure montre ce que cette structure a à recruter.</li>
             <li>

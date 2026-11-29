@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import Icon from '../components/Icon'
 import { HatchSwatch } from '../components/Legend'
 import MapView, { type MapViewMode } from '../components/MapView'
@@ -13,7 +13,7 @@ import { exportSheets } from '../lib/exportExcel'
 import { groupColor, hatchId, recruitOverlay, type MapGroup, type MapModel, type ZoneStyle } from '../lib/mapModel'
 import { formatZoneList, parseZoneList } from '../lib/parseZones'
 import { defaultYear } from '../lib/performance'
-import { PRIORITES, atomsOf, groupLabel, isARecruter, occupancyOf, prioriteColor, prioriteLabel, sectorOf } from '../lib/recrutement'
+import { NO_PRIORITY_COLOR, PRIORITES, atomsOf, groupLabel, isARecruter, occupancyOf, prioriteColor, prioriteLabel, sectorOf } from '../lib/recrutement'
 import { structureCodes, structureName } from '../lib/structures'
 import { plural } from '../lib/text'
 import { COUVERTURE_LABELS, type Commercial, type MapData, type Priorite, type Structure } from '../lib/types'
@@ -27,9 +27,12 @@ type Row = { priorite: Priorite | null; secteur: string | null }
 /** null : le pinceau ne touche pas à la priorité. */
 type Brush = Priorite | 'efface' | null
 
-/** Occupé (gris) ou vide (blanc). */
+/** Occupé en propre (gris), occupé sans personne en propre (violet clair : gestion, partiel), ou vide (blanc). */
 const TAKEN: ZoneStyle = { fill: '#c9d2de', fillOpacity: 1, stroke: '#ffffff', strokeWidth: 0.8, pattern: null, slices: null }
+const NO_PROPRE: ZoneStyle = { ...TAKEN, fill: '#cdbdf0' }
 const EMPTY: ZoneStyle = { ...TAKEN, fill: '#ffffff', stroke: '#b4c0cf' }
+/** Délai après la dernière modification avant l'enregistrement automatique, en ms. */
+const AUTOSAVE_DELAY = 700
 const sameRow = (a: Row, b: Row) => a.priorite === b.priorite && (a.secteur ?? '') === (b.secteur ?? '')
 const NONE: Row = { priorite: null, secteur: null }
 const isRowMarked = (r: Row) => r.priorite !== null || Boolean(r.secteur)
@@ -197,8 +200,14 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
   const [view, setView] = useState<MapViewMode>('france')
   const [hover, setHover] = useState<{ code: string; x: number; y: number } | null>(null)
   const [search, setSearch] = useState('')
-  const [listAll, setListAll] = useState(false)
+  const [listFilter, setListFilter] = useState<'recruter' | 'sans-propre' | 'tous'>('recruter')
   const [busy, setBusy] = useState(false)
+  // Enregistrement automatique : les modifications partent seules, peu après le dernier coup de pinceau
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [savedOnce, setSavedOnce] = useState(false)
+  const inFlight = useRef<Promise<void> | null>(null)
+  const timer = useRef<number | undefined>(undefined)
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const { geo, error: geoError } = useGeo()
 
@@ -236,6 +245,16 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
 
   /** Qui est déjà dans une zone, avec sa couverture. */
   const byId = useMemo(() => new Map(data.commerciaux.map((c) => [c.id, c])), [data.commerciaux])
+  /** Les zones élémentaires où un commercial actif est en propre. */
+  const propre = useMemo(() => {
+    const out = new Set<string>()
+    for (const a of data.affectations) {
+      if (a.structure === structure && a.couverture === 'propre' && byId.get(a.commercial_id)?.actif) for (const atom of atomsOf(a.zone_code)) out.add(atom)
+    }
+    return out
+  }, [data.affectations, structure, byId])
+  /** Occupé, mais personne en propre (gestion, partiel) : sans doute une priorité à poser. */
+  const withoutPropre = (code: string) => atomsOf(code).some((atom) => Boolean(taken?.get(atom)?.length) && !propre.has(atom))
   const occupantsOf = (code: string) => {
     const atoms = new Set(atomsOf(code))
     const out = new Map<string, string>()
@@ -288,7 +307,7 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
     if (codes.length) {
       const ok = await confirm({
         title: `Supprimer le groupe « ${g} » ?`,
-        message: `${plural(codes.length, 'département reste', 'départements restent')} à recruter, sans groupe. Rien n'est enregistré avant « Enregistrer ».`,
+        message: `${plural(codes.length, 'département reste', 'départements restent')} à recruter, sans groupe.`,
         confirmLabel: 'Supprimer le groupe',
         danger: true,
       })
@@ -358,59 +377,104 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
         styleOf: (code: string): ZoneStyle => {
           const codes = code === '75' && !open.has('75') ? PARIS_ARR_CODES : [code]
           const full = codes.some(occupied)
+          const base = !full ? EMPTY : codes.some(withoutPropre) ? NO_PROPRE : TAKEN
           const priorites = codes.map(rowOf).filter(isRowMarked)
-          if (!priorites.length) return full ? TAKEN : EMPTY
+          if (!priorites.length) return base
           const ps = priorites.map((r) => r.priorite).filter((p): p is Priorite => p !== null)
-          // Rayé : à recruter, à la couleur de sa priorité (gris sans) ; par-dessus le gris s'il est occupé
+          // Rayé : à recruter, à la couleur de sa priorité (gris sans) ; par-dessus sa couleur s'il est occupé
           const color = prioriteColor(ps.length ? (Math.min(...ps) as Priorite) : null)
-          if (full) return { ...TAKEN, overlay: recruitOverlay(color) }
+          if (full) return { ...base, overlay: recruitOverlay(color) }
           return { ...EMPTY, fill: `url(#${hatchId(color)})`, stroke: '#ffffff', pattern: { id: hatchId(color), kind: 'hatch', color } }
         },
       }) as unknown as MapModel,
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `open`, `occupied` et `rowOf` ne dépendent que de ces valeurs
-    [taken, drafts, saved, parisSplit],
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `open`, `occupied`, `withoutPropre` et `rowOf` ne dépendent que de ces valeurs
+    [taken, propre, drafts, saved, parisSplit],
   )
 
-  const save = async () => {
-    setBusy(true)
-    setMessage(null)
-    try {
-      // Paris détaillé : un « 75 » encore en brouillon vaut pour chaque arrondissement sans le sien
-      const codes = parisSplit && dirty.includes('75') ? [...dirty.filter((c) => c !== '75'), ...PARIS_ARR_CODES.filter((c) => !drafts[c])] : dirty
-      await setRecrutement(
-        structure,
-        codes.map((zone_code) => {
-          const row = rowOf(zone_code)
-          return { zone_code, priorite: row.priorite, secteur: row.secteur?.trim() || null }
-        }),
-      )
-      await reload()
-      setDrafts({})
-      setCreated([])
-      setMessage({ kind: 'success', text: `${plural(dirty.length, 'département enregistré', 'départements enregistrés')}.` })
-    } catch (e) {
-      setMessage({ kind: 'error', text: (e as Error).message })
-    } finally {
-      setBusy(false)
-    }
+  // Ce qui reste à enregistrer. Paris détaillé : un « 75 » encore en brouillon vaut pour chaque arrondissement sans le sien.
+  const pendingCodes = parisSplit && dirty.includes('75') ? [...dirty.filter((c) => c !== '75'), ...PARIS_ARR_CODES.filter((c) => !drafts[c])] : dirty
+  const pending = {
+    payload: pendingCodes.map((zone_code) => {
+      const row = rowOf(zone_code)
+      return { zone_code, priorite: row.priorite, secteur: row.secteur?.trim() || null }
+    }),
+    /** Les brouillons envoyés, tels qu'ils étaient : un trait peint pendant l'enregistrement reste à enregistrer. */
+    sent: Object.fromEntries(dirty.map((code) => [code, drafts[code]])),
   }
+  const pendingRef = useRef(pending)
+  useEffect(() => {
+    pendingRef.current = pending
+  })
+
+  const flush = async () => {
+    if (inFlight.current) return
+    const { payload, sent } = pendingRef.current
+    if (!payload.length) return
+    setSaving(true)
+    setSaveError(null)
+    const run = (async () => {
+      try {
+        await setRecrutement(structure, payload)
+        await reload()
+        setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([code, row]) => !(sent[code] && sameRow(row, sent[code])))))
+        setSavedOnce(true)
+      } catch (e) {
+        setSaveError((e as Error).message)
+      } finally {
+        inFlight.current = null
+        setSaving(false)
+      }
+    })()
+    inFlight.current = run
+    await run
+  }
+
+  // Chaque modification relance l'attente ; un enregistrement en cours fait attendre le suivant
+  useEffect(() => {
+    if (!Object.keys(drafts).length) return
+    timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY)
+    return () => window.clearTimeout(timer.current)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `flush` lit l'état le plus récent par `pendingRef`
+  }, [drafts])
+
+  // Changer de structure ou d'onglet n'abandonne rien : ce qui attend part tout de suite
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current)
+      const { payload } = pendingRef.current
+      if (payload.length) void (inFlight.current ?? Promise.resolve()).then(() => setRecrutement(structure, payload)).then(reload).catch(() => undefined)
+    },
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- à la sortie seulement
+    [],
+  )
+
+  // Fermer la page pendant un enregistrement : le navigateur demande confirmation
+  const unsaved = saving || pending.payload.length > 0
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
 
   const q = search.trim().toLowerCase()
   const listed = zones.filter((c) => {
-    if (!listAll && occupied(c) && !isRowMarked(rowOf(c))) return false
+    if (listFilter === 'recruter' && occupied(c) && !isRowMarked(rowOf(c))) return false
+    if (listFilter === 'sans-propre' && !withoutPropre(c)) return false
     const z = ZONE_BY_CODE.get(c)
     return !q || [c, z?.nom, z?.region, rowOf(c).secteur].join(' ').toLowerCase().includes(q)
   })
   const count = (p: Priorite) => zones.filter((c) => rowOf(c).priorite === p).length
   const empty = zones.filter((c) => !occupied(c)).length
   const reinforced = zones.filter((c) => occupied(c) && isRowMarked(rowOf(c))).length
+  const noPropre = zones.filter(withoutPropre).length
   const people = data.commerciaux.filter((c) => c.actif && !isARecruter(c)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
 
   const hoverText = (code: string) => {
     if (code === '75' && !open.has('75')) return 'par arrondissement : cliquez pour ouvrir Paris'
     const row = rowOf(code)
     if (isRowMarked(row)) return [prioriteLabel(row.priorite), row.secteur && groupLabel(row.secteur)].filter(Boolean).join(' · ')
-    return occupied(code) ? 'pas à recruter' : 'vide, sans priorité'
+    return !occupied(code) ? 'vide, sans priorité' : withoutPropre(code) ? 'personne en propre, pas encore à recruter' : 'pas à recruter'
   }
 
   return (
@@ -441,40 +505,63 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
         ) : (
           <>
             <Sliding className="seg">
-              <button type="button" aria-pressed={!listAll} onClick={() => setListAll(false)}>
-                À recruter
-              </button>
-              <button type="button" aria-pressed={listAll} onClick={() => setListAll(true)}>
-                Tous
-              </button>
+              {(
+                [
+                  ['recruter', 'À recruter'],
+                  ['sans-propre', 'Sans propre'],
+                  ['tous', 'Tous'],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} type="button" aria-pressed={listFilter === v} onClick={() => setListFilter(v)}>
+                  {label}
+                </button>
+              ))}
             </Sliding>
             <SearchInput style={{ width: 240 }} value={search} onChange={setSearch} placeholder="Code, département, groupe…" />
           </>
         )}
         <span className="muted small">
           {plural(empty, 'département vide', 'départements vides')}
-          {reinforced > 0 && ` · ${plural(reinforced, 'occupé à recruter aussi', 'occupés à recruter aussi')}`} ·{' '}
+          {reinforced > 0 && ` · ${plural(reinforced, 'occupé à recruter aussi', 'occupés à recruter aussi')}`}
+          {noPropre > 0 && ` · ${plural(noPropre, 'occupé sans propre', 'occupés sans propre')}`} ·{' '}
           {PRIORITES.map((p) => `${count(p.value)} en priorité ${p.value}`).join(', ')}
         </span>
         <span className="grow" />
-        {dirty.length > 0 && (
+        <span className="muted small save-state" role="status">
+          {saving ? (
+            <>
+              <Icon name="refresh" size={14} className="spin" /> Enregistrement…
+            </>
+          ) : saveError ? (
+            'Non enregistré'
+          ) : pending.payload.length ? (
+            'Modification en attente…'
+          ) : savedOnce ? (
+            <>
+              <Icon name="check" size={14} /> Enregistré
+            </>
+          ) : (
+            'Enregistrement automatique'
+          )}
+        </span>
+      </div>
+
+      {saveError && (
+        <div className="alert error" role="alert">
+          <Icon name="alert" size={16} />
+          <span className="grow">Pas enregistré : {saveError}</span>
           <button
             type="button"
-            className="btn ghost"
-            disabled={busy}
+            className="btn small"
             onClick={() => {
-              setDrafts({})
-              setCreated([])
+              setSaveError(null)
+              void flush()
             }}
           >
-            Annuler
+            Réessayer
           </button>
-        )}
-        <button type="button" className="btn primary" disabled={busy || !dirty.length} onClick={() => void save()}>
-          <Icon name={busy ? 'refresh' : 'save'} size={16} className={busy ? 'spin' : undefined} />
-          {dirty.length ? `Enregistrer (${dirty.length})` : 'Enregistré'}
-        </button>
-      </div>
+        </div>
+      )}
 
       {message && (
         <div className={`alert ${message.kind}`} role="status">
@@ -509,8 +596,8 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
                 type="button"
                 className="group-tool"
                 aria-label={`Attribuer ${g} à un commercial`}
-                title={dirty.length ? "Enregistrez d'abord vos modifications" : !groupZones.get(g)!.length ? 'Aucun département dans ce groupe' : 'Attribuer à un commercial'}
-                disabled={busy || dirty.length > 0 || !groupZones.get(g)!.length}
+                title={unsaved ? 'Enregistrement en cours…' : !groupZones.get(g)!.length ? 'Aucun département dans ce groupe' : 'Attribuer à un commercial'}
+                disabled={busy || unsaved || !groupZones.get(g)!.length}
                 onClick={() => {
                   setNaming(null)
                   setAssigning(g)
@@ -588,6 +675,20 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
                   : `Pose : ${[brush && prioriteLabel(brush).toLowerCase(), groupe === NO_GROUP ? 'aucun groupe' : groupe && groupLabel(groupe)].filter(Boolean).join(' et ')}.`}{' '}
               <span className="hide-mobile">Restez appuyé pour en peindre plusieurs ; clic droit ou fond de carte pour déplacer.</span>
               <span className="show-mobile">Appui long puis glissez pour en peindre plusieurs.</span>
+            </span>
+          </div>
+          <div className="row recruit-key muted small" aria-label="Lecture de la carte">
+            <span>
+              <i style={{ background: EMPTY.fill, borderColor: EMPTY.stroke }} /> Vide
+            </span>
+            <span>
+              <i style={{ background: TAKEN.fill }} /> Occupé en propre
+            </span>
+            <span>
+              <i style={{ background: NO_PROPRE.fill }} /> Occupé, personne en propre (gestion, partiel)
+            </span>
+            <span>
+              <HatchSwatch color={NO_PRIORITY_COLOR} /> Rayé : à recruter (couleur de la priorité)
             </span>
           </div>
           <div className="map-area recruit-map" onPointerLeave={() => setHover(null)}>
@@ -677,7 +778,11 @@ function Editor({ data, reload, structure }: { data: MapData; reload: () => Prom
               {!listed.length && (
                 <tr>
                   <td colSpan={5} className="muted">
-                    {q ? 'Aucun département ne correspond.' : 'Rien à recruter dans cette structure. « Tous » montre aussi les départements occupés.'}
+                    {q
+                      ? 'Aucun département ne correspond.'
+                      : listFilter === 'sans-propre'
+                        ? "Chaque département occupé a quelqu'un en propre."
+                        : 'Rien à recruter dans cette structure. « Tous » montre aussi les départements occupés.'}
                   </td>
                 </tr>
               )}
@@ -711,7 +816,8 @@ export default function RecrutementPage({ data, reload }: AdminDataProps) {
         <span className="muted small">
           Un département vide est à recruter. La priorité (1 à 3) le raye de sa couleur, de gris sans priorité ; un groupe réunit les
           départements d'un même poste. Un département occupé peut l'être aussi : pour un second commercial, ou un commercial en propre là où il
-          n'y a que de la gestion ou du partiel. Il sort du recrutement dès qu'un commercial y arrive en propre.
+          n'y a que de la gestion ou du partiel (en violet sur la carte). Il sort du recrutement dès qu'un commercial y arrive en propre.
+          Chaque modification s'enregistre seule.
         </span>
       </div>
       {structure && <Editor key={structure} data={data} reload={reload} structure={structure} />}
